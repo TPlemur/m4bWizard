@@ -1,6 +1,6 @@
 #!/bin/bash
 
-VERSION="2.1.3"
+VERSION="2.1.4"
 case "$1" in
     -v|--version) echo "m4bWizard $VERSION"; exit 0 ;;
     -h|--help)    echo "Usage: m4bwizard   (interactive; needs ffmpeg and ffprobe)"; exit 0 ;;
@@ -396,10 +396,11 @@ edit_metadata(){
 # Echoes -1 for invalid input, matching the JS version's return value.
 cue_timestamp_to_ms(){
     local raw="$1"
+    local frac_base="${2:-75}"
     raw="${raw#"${raw%%[![:space:]]*}"}"
     raw="${raw%"${raw##*[![:space:]]}"}"
 
-    if [[ ! "$raw" =~ ^([0-9]{1,3}):([0-9]{2}):([0-9]{2})$ ]]; then
+    if [[ ! "$raw" =~ ^([0-9]+):([0-9]{1,2}):([0-9]{1,2})$ ]]; then
         echo -1
         return
     fi
@@ -408,13 +409,12 @@ cue_timestamp_to_ms(){
     local seconds=$((10#${BASH_REMATCH[2]}))
     local frames=$((10#${BASH_REMATCH[3]}))
 
-    if [ "$seconds" -gt 59 ] || [ "$frames" -gt 74 ]; then
+    if [ "$seconds" -gt 59 ] || [ "$frames" -ge "$frac_base" ]; then
         echo -1
         return
     fi
 
-    # integer equivalent of Math.round((frames/75)*1000)
-    local frame_ms=$(( (2000 * frames + 75) / 150 ))
+    local frame_ms=$(( (2000 * frames + frac_base) / (2 * frac_base) ))
     echo $(( minutes*60*1000 + seconds*1000 + frame_ms ))
 }
 
@@ -425,6 +425,11 @@ parse_cue_file(){
     local cue_file="$1"
     local current_title="Untitled"
     local line trimmed ts
+
+    local frac_base=75
+    if awk 'tolower($1) == "index" && $2 == "01" { n = split($3, a, ":"); if (a[n] + 0 > 74) found = 1 } END { exit !found }' "$cue_file"; then
+        frac_base=100
+    fi
 
     TIMEBASE="TIMEBASE=1/1000"
     CH_NAMES=()
